@@ -31,6 +31,8 @@ func main() {
 	switch command {
 	case "init":
 		err = internal.Init(commandArgs)
+	case "cat-file":
+		err = internal.CatFile(commandArgs)
 	default:
 		log.Fatalf("unknown command: %s\n", command)
 	}
