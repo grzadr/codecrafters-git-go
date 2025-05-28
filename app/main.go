@@ -33,6 +33,8 @@ func main() {
 		err = internal.Init(commandArgs)
 	case "cat-file":
 		err = internal.CatFile(commandArgs)
+	case "hash-object":
+		err = internal.HashObject(commandArgs)
 	default:
 		log.Fatalf("unknown command: %s\n", command)
 	}

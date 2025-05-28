@@ -11,7 +11,10 @@ import (
 	"slices"
 )
 
-const HashLength = 40
+const (
+	HashLength  = 40
+	ObjectsPath = ".git/objects"
+)
 
 func readFileContent(fullPath string) ([]byte, error) {
 	if _, err := os.Stat(fullPath); err != nil {
@@ -48,7 +51,7 @@ func decodeCompressedData(data []byte) (decoded []byte, err error) {
 }
 
 func readObject(hash string) (err error) {
-	fullPath := path.Join(".git/objects", hash[:2], hash[2:])
+	fullPath := path.Join(ObjectsPath, hash[:2], hash[2:])
 
 	data, err := readFileContent(fullPath)
 	if err != nil {
