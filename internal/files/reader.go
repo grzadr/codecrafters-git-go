@@ -88,16 +88,6 @@ func NewGitObjectType(name string) GitObjectType {
 	}
 }
 
-// func cutByByte(data []byte, sep byte) ([]byte, []byte, bool) {
-// 	sepByte := slices.Index(data, sep)
-
-// 	if sepByte == -1 {
-// 		return data, nil, false
-// 	}
-
-// 	return data[:sepByte], data[sepByte+1:], true
-// }
-
 type GitObject struct {
 	Hash string
 	Type GitObjectType
@@ -190,8 +180,6 @@ func NewTreeEntry(data []byte) (TreeEntry, error) {
 	}
 
 	sum := fmt.Sprintf("%x", sumData)
-	// sum := string(sumData)
-	// log.Printf("% X\n", sumData)
 
 	return TreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
 }
