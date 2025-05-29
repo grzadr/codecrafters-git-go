@@ -1,26 +1,13 @@
-package internal
+package files
 
 import (
 	"bytes"
 	"compress/zlib"
-	"crypto/sha1"
-	"flag"
 	"fmt"
 	"os"
 	"path"
 	"slices"
 )
-
-func calculateSHA1(data []byte) string {
-	// h := sha1.New()
-	// _, err := h.Write(data)
-	// if err != nil {
-	// 	return "", fmt.Errorf("failed to write to sha1: %w", err)
-	// }
-	// return string(h.Sum(nil)), nil
-
-	return fmt.Sprintf("%x", sha1.Sum(data))
-}
 
 func compressData(data []byte) (encoded []byte, err error) {
 	var b bytes.Buffer
@@ -50,7 +37,10 @@ func writeContent(hash string, data []byte) error {
 	return nil
 }
 
-func writeObject(filePath string) (err error) {
+func WriteObject(filePath string) (err error) {
+	if len(filePath) == 0 {
+		return fmt.Errorf("filePath cannot be an empty string")
+	}
 	content, err := readFileContent(filePath)
 	if err != nil {
 		return fmt.Errorf("failed to read %s content: %w", filePath, err)
@@ -70,27 +60,5 @@ func writeObject(filePath string) (err error) {
 		return fmt.Errorf("failed to write %s content: %w", checksum, err)
 	}
 	fmt.Println(checksum)
-	return nil
-}
-
-func HashObject(args []string) error {
-	hashObjectFlags := flag.NewFlagSet("hash-object", flag.ExitOnError)
-
-	filePath := hashObjectFlags.String("w", "", "file path")
-
-	if err := hashObjectFlags.Parse(args); err != nil {
-		return fmt.Errorf("failed to parse arguments: %w", err)
-	}
-
-	switch {
-	case filePath != nil && len(*filePath) > 0:
-		if err := writeObject(*filePath); err != nil {
-			return fmt.Errorf("error hashing object %s: %w", *filePath, err)
-		}
-
-	default:
-		return fmt.Errorf("no valid arguments specified command")
-	}
-
 	return nil
 }

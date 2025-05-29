@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/codecrafters-io/git-starter-go/internal"
+	"github.com/codecrafters-io/git-starter-go/internal/commands"
 )
 
 // Usage: your_program.sh <command> <arg1> <arg2> ...
@@ -30,11 +30,13 @@ func main() {
 
 	switch command {
 	case "init":
-		err = internal.Init(commandArgs)
+		err = commands.Init(commandArgs)
 	case "cat-file":
-		err = internal.CatFile(commandArgs)
+		err = commands.CatFile(commandArgs)
 	case "hash-object":
-		err = internal.HashObject(commandArgs)
+		err = commands.HashObject(commandArgs)
+	case "ls-tree":
+		err = commands.LsTree(commandArgs)
 	default:
 		log.Fatalf("unknown command: %s\n", command)
 	}
