@@ -39,13 +39,13 @@ func writeContent(hash string, data []byte) error {
 	return nil
 }
 
-func WriteObject(filePath string) (err error) {
+func WriteObject(filePath string) (sum string, err error) {
 	if len(filePath) == 0 {
-		return fmt.Errorf("filePath cannot be an empty string")
+		return "", fmt.Errorf("filePath cannot be an empty string")
 	}
 	content, err := readFileContent(filePath)
 	if err != nil {
-		return fmt.Errorf("failed to read %s content: %w", filePath, err)
+		return "", fmt.Errorf("failed to read %s content: %w", filePath, err)
 	}
 
 	header := []byte(fmt.Sprintf("blob %d\x00", len(content)))
@@ -54,15 +54,15 @@ func WriteObject(filePath string) (err error) {
 
 	compressed, err := compressData(content)
 	if err != nil {
-		return fmt.Errorf("failed to compress %s file: %w", filePath, err)
+		return "", fmt.Errorf("failed to compress %s file: %w", filePath, err)
 	}
-	checksum := calculateSHA1(content)
+	sum = calculateSHA1(content)
 
-	if err = writeContent(checksum, compressed); err != nil {
-		return fmt.Errorf("failed to write %s content: %w", checksum, err)
+	if err = writeContent(sum, compressed); err != nil {
+		return "", fmt.Errorf("failed to write %s content: %w", sum, err)
 	}
-	fmt.Println(checksum)
-	return nil
+	// fmt.Println(checksum)
+	return sum, nil
 }
 
 func WriteTreeObjects(root string) (string, error) {
@@ -70,14 +70,36 @@ func WriteTreeObjects(root string) (string, error) {
 	fsys := os.DirFS(root)
 
 	tree_index := make(map[string]GitTree, 16)
+	tree_index["."] = NewGitTree()
 
 	err := fs.WalkDir(
 		fsys,
 		".",
-		func(path string, d fs.DirEntry, err error) error {
+		func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
+			if p == ".git" || p == "." {
+				return nil
+			}
+
+			log.Println(p, d)
+
+			if d.IsDir() {
+				log.Println("Creating new tree for ", p)
+				tree_index[p] = NewGitTree()
+			}
+
+			entry, err := NewTreeEntryFromDirEntry(path.Join(root, p), d)
+			if err != nil {
+				return fmt.Errorf("failed to create entry for %s: %w", p, err)
+			}
+			log.Println(entry)
+
+			// tree_index[]
+			tree := tree_index[path.Dir(p)]
+			tree_index[path.Dir(p)] = append(tree, entry)
+			log.Println(path.Dir(p))
 
 			return nil
 		},
@@ -85,5 +107,6 @@ func WriteTreeObjects(root string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("error traversing %s: %w", root, err)
 	}
+	log.Println(tree_index)
 	return "", nil
 }

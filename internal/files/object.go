@@ -2,7 +2,9 @@ package files
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"iter"
 	"strconv"
 	"strings"
@@ -104,6 +106,10 @@ const (
 	ObjectModeDirectory    ObjectMode = 400000
 )
 
+func (m ObjectMode) toString() string {
+	return strconv.Itoa(int(m))
+}
+
 func NewObjectMode(mode string) (ObjectMode, error) {
 	m, err := strconv.Atoi(mode)
 	if err != nil {
@@ -145,12 +151,52 @@ func NewTreeEntry(data []byte) (GitTreeEntry, error) {
 
 	mode, err := NewObjectMode(modeStr)
 	if err != nil {
-		return GitTreeEntry{}, fmt.Errorf("failed to convert mode %s: %w", modeStr)
+		return GitTreeEntry{}, fmt.Errorf(
+			"failed to convert mode %s: %w",
+			modeStr,
+			err,
+		)
 	}
 
 	sum := fmt.Sprintf("%x", sumData)
 
 	return GitTreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
+}
+
+func (g GitTreeEntry) Bytes() []byte {
+	output := make([]byte, 0, 256)
+	output = fmt.Appendf(output, "%s %s", g.Mode.toString(), g.Name)
+	output = append(output, 0x0)
+
+	bytes, err := hex.DecodeString(g.Checksum)
+	if err != nil {
+		panic(err)
+	}
+
+	output = append(output, bytes...)
+
+	return output
+}
+
+func NewTreeEntryFromDirEntry(
+	path string,
+	dir fs.DirEntry,
+) (entry GitTreeEntry, err error) {
+	entry.Name = dir.Name()
+
+	if !dir.IsDir() {
+		entry.Mode = ObjectModeRegular
+		if entry.Checksum, err = calcCheckSum(path); err != nil {
+			return entry, fmt.Errorf(
+				"failed to create tree entry from %s: %w",
+				path,
+				err,
+			)
+		}
+	} else {
+		entry.Mode = ObjectModeDirectory
+	}
+	return
 }
 
 type NextGitTreeEntry struct {
@@ -168,7 +214,9 @@ func IterTreeObject(tree GitTreeObject) iter.Seq[NextGitTreeEntry] {
 			offset := bytes.Index(data, []byte{0x0}) + CheckSumByteSize + 1
 
 			if offset > len(data) {
-				yield(NextGitTreeEntry{Err: fmt.Errorf("unexpected end of data")})
+				yield(
+					NextGitTreeEntry{Err: fmt.Errorf("unexpected end of data")},
+				)
 				return
 			}
 

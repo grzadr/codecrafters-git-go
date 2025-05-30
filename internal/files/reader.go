@@ -15,7 +15,7 @@ const (
 
 func readFileContent(fullPath string) ([]byte, error) {
 	if _, err := os.Stat(fullPath); err != nil {
-		return nil, fmt.Errorf("file %s doesn't exist: %w", fullPath, err)
+		return nil, err
 	}
 
 	data, err := os.ReadFile(fullPath)
@@ -24,6 +24,15 @@ func readFileContent(fullPath string) ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+func calcCheckSum(path string) (string, error) {
+	data, err := readFileContent(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s: %w", path, err)
+	}
+
+	return calculateSHA1(data), nil
 }
 
 func decodeCompressedData(data []byte) (decoded []byte, err error) {
