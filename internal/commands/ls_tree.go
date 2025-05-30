@@ -29,7 +29,7 @@ func lsTreeHash(hash string, nameOnly bool) (err error) {
 	return nil
 }
 
-func LsTree(args []string) error {
+func CmdLsTree(args []string) error {
 	lsTreeFlags := flag.NewFlagSet("ls-tree", flag.ExitOnError)
 
 	nameOnly := lsTreeFlags.Bool("name-only", false, "print only names")

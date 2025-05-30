@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-func Init(args []string) error {
+func CmdInit(args []string) error {
 	for _, dir := range []string{".git", ".git/objects", ".git/refs"} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("error creating directory: %w", err)

@@ -30,13 +30,15 @@ func main() {
 
 	switch command {
 	case "init":
-		err = commands.Init(commandArgs)
+		err = commands.CmdInit(commandArgs)
 	case "cat-file":
-		err = commands.CatFile(commandArgs)
+		err = commands.CmdCatFile(commandArgs)
 	case "hash-object":
-		err = commands.HashObject(commandArgs)
+		err = commands.CmdHashObject(commandArgs)
 	case "ls-tree":
-		err = commands.LsTree(commandArgs)
+		err = commands.CmdLsTree(commandArgs)
+	case "write-tree":
+		err = commands.CmdWriteTree(commandArgs)
 	default:
 		log.Fatalf("unknown command: %s\n", command)
 	}

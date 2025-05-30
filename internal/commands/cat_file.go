@@ -18,7 +18,7 @@ func catFileHash(hash string) error {
 	return nil
 }
 
-func CatFile(args []string) error {
+func CmdCatFile(args []string) error {
 	catFileFlags := flag.NewFlagSet("cat-file", flag.ExitOnError)
 
 	objHash := catFileFlags.String("p", "", "object hash")

@@ -1,0 +1,152 @@
+package files
+
+import (
+	"bytes"
+	"fmt"
+	"iter"
+	"strconv"
+	"strings"
+)
+
+type GitObjectType int
+
+const (
+	GitObjectTypeUnknown GitObjectType = iota
+	GitObjectTypeBlob
+	GitObjectTypeTree
+)
+
+func NewGitObjectType(name string) GitObjectType {
+	switch name {
+	case "blob":
+		return GitObjectTypeBlob
+	case "tree":
+		return GitObjectTypeTree
+	default:
+		return GitObjectTypeUnknown
+	}
+}
+
+type GitObject struct {
+	Hash string
+	Type GitObjectType
+	Size int
+	Data []byte
+}
+
+func NewGitObject(hash string) (obj GitObject, err error) {
+	obj.Hash = hash
+	content, err := readObject(hash)
+	if err != nil {
+		return obj, fmt.Errorf("error reading object %s: %w", hash, err)
+	}
+
+	headerData, data, found := bytes.Cut(content, []byte{0x0})
+	obj.Data = data
+
+	if !found {
+		return obj, fmt.Errorf(
+			"error reading object %s: null byte not found",
+			hash,
+		)
+	}
+
+	objectTypeStr, sizeStr, found := strings.Cut(string(headerData), " ")
+	if !found {
+		return obj, fmt.Errorf(
+			"error reading object %s: malformed header",
+			hash,
+		)
+	}
+	obj.Type = NewGitObjectType(objectTypeStr)
+	if obj.Type == GitObjectTypeUnknown {
+		return obj, fmt.Errorf(
+			"error reading object %s: unknown object type %s",
+			hash,
+			objectTypeStr,
+		)
+	}
+
+	if obj.Size, err = strconv.Atoi(sizeStr); err != nil {
+		return obj, fmt.Errorf(
+			"error reading object %s: failed to convert size %s",
+			hash,
+			sizeStr,
+		)
+	}
+
+	return
+}
+
+type GitTreeObject struct {
+	GitObject
+}
+
+func NewGitTreeObject(hash string) (obj GitTreeObject, err error) {
+	obj.GitObject, err = NewGitObject(hash)
+	if err != nil {
+		return
+	}
+	if obj.Type != GitObjectTypeTree {
+		return obj, fmt.Errorf("error reading %s: not tree object", hash)
+	}
+
+	return
+}
+
+type TreeEntry struct {
+	Mode     int
+	Name     string
+	Checksum string
+}
+
+func NewTreeEntry(data []byte) (TreeEntry, error) {
+	nameData, sumData, found := bytes.Cut(data, []byte{0x0})
+
+	if !found {
+		return TreeEntry{}, fmt.Errorf("tree entry missing 0x0 byte")
+	}
+
+	modeStr, name, found := strings.Cut(string(nameData), " ")
+
+	if !found {
+		return TreeEntry{}, fmt.Errorf("tree entry missing space separator")
+	}
+
+	mode, err := strconv.Atoi(modeStr)
+	if err != nil {
+		return TreeEntry{}, fmt.Errorf("failed to convert mode %s", modeStr)
+	}
+
+	sum := fmt.Sprintf("%x", sumData)
+
+	return TreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
+}
+
+type NextTreeEntry struct {
+	Entry TreeEntry
+	Err   error
+}
+
+const CheckSumByteSize = 20
+
+func IterTreeObject(tree GitTreeObject) iter.Seq[NextTreeEntry] {
+	return func(yield func(NextTreeEntry) bool) {
+		data := tree.Data
+
+		for len(data) > 0 {
+			offset := bytes.Index(data, []byte{0x0}) + CheckSumByteSize + 1
+
+			if offset > len(data) {
+				yield(NextTreeEntry{Err: fmt.Errorf("unexpected end of data")})
+				return
+			}
+
+			entry, err := NewTreeEntry(data[:offset])
+			if !yield(NextTreeEntry{Entry: entry, Err: err}) {
+				return
+			}
+			data = data[offset:]
+		}
+	}
+}

@@ -7,7 +7,7 @@ import (
 	"github.com/codecrafters-io/git-starter-go/internal/files"
 )
 
-func HashObject(args []string) error {
+func CmdHashObject(args []string) error {
 	hashObjectFlags := flag.NewFlagSet("hash-object", flag.ExitOnError)
 
 	filePath := hashObjectFlags.String("w", "", "file path")
