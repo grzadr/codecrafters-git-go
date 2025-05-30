@@ -179,20 +179,14 @@ func (g GitTreeEntry) Bytes() []byte {
 }
 
 func NewTreeEntryFromDirEntry(
-	path string,
 	dir fs.DirEntry,
+	sum string,
 ) (entry GitTreeEntry, err error) {
 	entry.Name = dir.Name()
 
 	if !dir.IsDir() {
 		entry.Mode = ObjectModeRegular
-		if entry.Checksum, err = calcCheckSum(path); err != nil {
-			return entry, fmt.Errorf(
-				"failed to create tree entry from %s: %w",
-				path,
-				err,
-			)
-		}
+		entry.Checksum = sum
 	} else {
 		entry.Mode = ObjectModeDirectory
 	}

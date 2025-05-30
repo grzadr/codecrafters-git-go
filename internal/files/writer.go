@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 )
 
 func compressData(data []byte) (encoded []byte, err error) {
@@ -79,7 +80,7 @@ func WriteTreeObjects(root string) (string, error) {
 			if err != nil {
 				return err
 			}
-			if p == ".git" || p == "." {
+			if strings.HasPrefix(p, ".git") || p == "." {
 				return nil
 			}
 
@@ -88,9 +89,16 @@ func WriteTreeObjects(root string) (string, error) {
 			if d.IsDir() {
 				log.Println("Creating new tree for ", p)
 				tree_index[p] = NewGitTree()
+				return nil
 			}
 
-			entry, err := NewTreeEntryFromDirEntry(path.Join(root, p), d)
+			sum, err := WriteObject(path.Join(root, p))
+
+			if err != nil {
+				return err
+			}
+
+			entry, err := NewTreeEntryFromDirEntry(d, sum)
 			if err != nil {
 				return fmt.Errorf("failed to create entry for %s: %w", p, err)
 			}
