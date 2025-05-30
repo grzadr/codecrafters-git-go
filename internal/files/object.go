@@ -94,56 +94,86 @@ func NewGitTreeObject(hash string) (obj GitTreeObject, err error) {
 	return
 }
 
-type TreeEntry struct {
-	Mode     int
+type ObjectMode int
+
+const (
+	ObjectModeInvalid      ObjectMode = -1
+	ObjectModeRegular      ObjectMode = 100644
+	ObjectModeExecutable   ObjectMode = 100755
+	ObjectModeSymbolicLint ObjectMode = 120000
+	ObjectModeDirectory    ObjectMode = 400000
+)
+
+func NewObjectMode(mode string) (ObjectMode, error) {
+	m, err := strconv.Atoi(mode)
+	if err != nil {
+		return ObjectModeInvalid, fmt.Errorf(
+			"failed to convert mode %s: %w",
+			mode,
+			err,
+		)
+	}
+	switch obj := ObjectMode(m); obj {
+	case ObjectModeRegular,
+		ObjectModeExecutable,
+		ObjectModeSymbolicLint,
+		ObjectModeDirectory:
+		return obj, nil
+	default:
+		return ObjectModeInvalid, fmt.Errorf("unknown object mode %s", mode)
+	}
+}
+
+type GitTreeEntry struct {
+	Mode     ObjectMode
 	Name     string
 	Checksum string
 }
 
-func NewTreeEntry(data []byte) (TreeEntry, error) {
+func NewTreeEntry(data []byte) (GitTreeEntry, error) {
 	nameData, sumData, found := bytes.Cut(data, []byte{0x0})
 
 	if !found {
-		return TreeEntry{}, fmt.Errorf("tree entry missing 0x0 byte")
+		return GitTreeEntry{}, fmt.Errorf("tree entry missing 0x0 byte")
 	}
 
 	modeStr, name, found := strings.Cut(string(nameData), " ")
 
 	if !found {
-		return TreeEntry{}, fmt.Errorf("tree entry missing space separator")
+		return GitTreeEntry{}, fmt.Errorf("tree entry missing space separator")
 	}
 
-	mode, err := strconv.Atoi(modeStr)
+	mode, err := NewObjectMode(modeStr)
 	if err != nil {
-		return TreeEntry{}, fmt.Errorf("failed to convert mode %s", modeStr)
+		return GitTreeEntry{}, fmt.Errorf("failed to convert mode %s: %w", modeStr)
 	}
 
 	sum := fmt.Sprintf("%x", sumData)
 
-	return TreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
+	return GitTreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
 }
 
-type NextTreeEntry struct {
-	Entry TreeEntry
+type NextGitTreeEntry struct {
+	Entry GitTreeEntry
 	Err   error
 }
 
 const CheckSumByteSize = 20
 
-func IterTreeObject(tree GitTreeObject) iter.Seq[NextTreeEntry] {
-	return func(yield func(NextTreeEntry) bool) {
+func IterTreeObject(tree GitTreeObject) iter.Seq[NextGitTreeEntry] {
+	return func(yield func(NextGitTreeEntry) bool) {
 		data := tree.Data
 
 		for len(data) > 0 {
 			offset := bytes.Index(data, []byte{0x0}) + CheckSumByteSize + 1
 
 			if offset > len(data) {
-				yield(NextTreeEntry{Err: fmt.Errorf("unexpected end of data")})
+				yield(NextGitTreeEntry{Err: fmt.Errorf("unexpected end of data")})
 				return
 			}
 
 			entry, err := NewTreeEntry(data[:offset])
-			if !yield(NextTreeEntry{Entry: entry, Err: err}) {
+			if !yield(NextGitTreeEntry{Entry: entry, Err: err}) {
 				return
 			}
 			data = data[offset:]

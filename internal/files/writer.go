@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/zlib"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path"
 	"slices"
@@ -61,4 +63,32 @@ func WriteObject(filePath string) (err error) {
 	}
 	fmt.Println(checksum)
 	return nil
+}
+
+
+
+func WriteTreeObjects(root string) (string, error) {
+	log.Println(root)
+	fsys := os.DirFS(root)
+
+
+
+	err := fs.WalkDir(
+		fsys,
+		".",
+		func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			fmt.Println(path, d)
+
+			
+			return nil
+		},
+	)
+
+	if err != nil {
+		return "", fmt.Errorf("error traversing %s: %w", root, err)
+	}
+	return "", nil
 }
