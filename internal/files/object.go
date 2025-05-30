@@ -180,3 +180,9 @@ func IterTreeObject(tree GitTreeObject) iter.Seq[NextGitTreeEntry] {
 		}
 	}
 }
+
+type GitTree []GitTreeEntry
+
+func NewGitTree() GitTree {
+	return make(GitTree, 0, 128)
+}

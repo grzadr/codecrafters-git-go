@@ -65,13 +65,11 @@ func WriteObject(filePath string) (err error) {
 	return nil
 }
 
-
-
 func WriteTreeObjects(root string) (string, error) {
 	log.Println(root)
 	fsys := os.DirFS(root)
 
-
+	tree_index := make(map[string]GitTree, 16)
 
 	err := fs.WalkDir(
 		fsys,
@@ -80,13 +78,10 @@ func WriteTreeObjects(root string) (string, error) {
 			if err != nil {
 				return err
 			}
-			fmt.Println(path, d)
 
-			
 			return nil
 		},
 	)
-
 	if err != nil {
 		return "", fmt.Errorf("error traversing %s: %w", root, err)
 	}
