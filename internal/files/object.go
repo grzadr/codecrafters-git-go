@@ -106,10 +106,11 @@ func (o GitObject) ObjSize(sizeStr *string) (size int) {
 func (o GitObject) Byte() (data []byte) {
 	sizeStr := strconv.Itoa(o.Size)
 
-	data = make([]byte, o.ObjSize(&sizeStr))
+	data = make([]byte, 0, o.ObjSize(&sizeStr))
 
-	fmt.(data, "%s %s\x00")
-
+	fmt.Appendf(data, "%s %s\x00", o.Type.String(), sizeStr)
+	data = append(data, o.Data...)
+	return
 }
 
 type GitBlobObject struct {
@@ -121,6 +122,17 @@ func NewGitBlobObjectFromData(data []byte) (obj GitBlobObject) {
 	obj.Hash = calculateSHA1(data)
 	obj.Size = len(data)
 	obj.Data = data
+
+	return
+}
+
+func NewGitObjectFromPath(path string) (obj GitBlobObject, err error) {
+	content, err := readFileContent(path)
+	if err != nil {
+		return GitBlobObject{}, err
+	}
+
+	obj = NewGitBlobObjectFromData(content)
 
 	return
 }
@@ -274,5 +286,6 @@ func NewGitTree() GitTree {
 	return make(GitTree, 0, 128)
 }
 
-func (t GitTree) AsBytes() []byte {
+func (t GitTree) AsBytes() (data []byte) {
+	return
 }

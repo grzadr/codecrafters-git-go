@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"compress/zlib"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path"
 	"slices"
-	"strings"
 )
 
 func compressData(data []byte) (encoded []byte, err error) {
@@ -68,65 +66,37 @@ func WriteObject(filePath string) (sum string, err error) {
 
 func WriteTreeObject(root string) (hash string, err error) {
 	log.Println(root)
-	fsys := os.DirFS(root)
+	// fsys := os.DirFS(root)
 
-	tree_index := make(map[string]GitTree, 16)
-	tree_index[root] = NewGitTree()
+	rootTree := NewGitTree()
 
-	paths, err := os.ReadDir(root);
-
+	paths, err := os.ReadDir(root)
 	if err != nil {
 		return "", fmt.Errorf("failed to read root %s: %w", paths, err)
 	}
 
 	for _, d := range paths {
-
+		entry := GitTreeEntry{Name: d.Name()}
+		entryPath := path.Join(root, d.Name())
 		if d.IsDir() {
-			
+			entry.Checksum, err = WriteTreeObject(entryPath)
+			entry.Mode = ObjectModeDirectory
+		} else {
+			var obj GitBlobObject
+			obj, err = NewGitObjectFromPath(entryPath)
+
+			entry.Checksum = obj.Hash
+			entry.Mode = ObjectModeRegular
+
+			// TODO Save object
 		}
+
+		if err != nil {
+			return "", err
+		}
+
+		rootTree = append(rootTree, entry)
 	}
 
-	err := fs.WalkDir(
-		fsys,
-		".",
-		func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if strings.HasPrefix(p, ".git") || p == "." {
-				return nil
-			}
-
-			log.Println(p, d)
-
-			if d.IsDir() {
-				log.Println("Creating new tree for ", p)
-				tree_index[p] = NewGitTree()
-				return nil
-			}
-
-			sum, err := WriteObject(path.Join(root, p))
-			if err != nil {
-				return err
-			}
-
-			entry, err := NewTreeEntryFromDirEntry(d, sum)
-			if err != nil {
-				return fmt.Errorf("failed to create entry for %s: %w", p, err)
-			}
-			log.Println(entry)
-
-			// tree_index[]
-			tree := tree_index[path.Dir(p)]
-			tree_index[path.Dir(p)] = append(tree, entry)
-			log.Println(path.Dir(p))
-
-			return nil
-		},
-	)
-	if err != nil {
-		return "", fmt.Errorf("error traversing %s: %w", root, err)
-	}
-	log.Println(tree_index)
 	return "", nil
 }
