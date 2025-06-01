@@ -29,7 +29,7 @@ func CmdWriteTree(args []string) (err error) {
 		return nil
 	}
 
-	hash, err := files.WriteTreeObjects(root)
+	hash, err := files.WriteTreeObject(root)
 	if err != nil {
 		return fmt.Errorf("failed to write tree: %w", err)
 	}

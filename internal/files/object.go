@@ -29,6 +29,19 @@ func NewGitObjectType(name string) GitObjectType {
 	}
 }
 
+func (t GitObjectType) String() string {
+	switch t {
+	case GitObjectTypeBlob:
+		return "blob"
+	case GitObjectTypeTree:
+		return "tree"
+	default:
+		return ""
+	}
+}
+
+const GitObjectTypeStrSize = 4
+
 type GitObject struct {
 	Hash string
 	Type GitObjectType
@@ -80,17 +93,49 @@ func NewGitObject(hash string) (obj GitObject, err error) {
 	return
 }
 
+func (o GitObject) ObjSize(sizeStr *string) (size int) {
+	sizeStrLen := 0
+	if sizeStr == nil {
+		sizeStrLen = len(*sizeStr)
+	} else {
+		sizeStrLen = len(strconv.Itoa(o.Size))
+	}
+	return GitObjectTypeStrSize + 1 + sizeStrLen + 1 + len(o.Data)
+}
+
+func (o GitObject) Byte() (data []byte) {
+	sizeStr := strconv.Itoa(o.Size)
+
+	data = make([]byte, o.ObjSize(&sizeStr))
+
+	fmt.(data, "%s %s\x00")
+
+}
+
+type GitBlobObject struct {
+	GitObject
+}
+
+func NewGitBlobObjectFromData(data []byte) (obj GitBlobObject) {
+	obj.Type = GitObjectTypeBlob
+	obj.Hash = calculateSHA1(data)
+	obj.Size = len(data)
+	obj.Data = data
+
+	return
+}
+
 type GitTreeObject struct {
 	GitObject
 }
 
-func NewGitTreeObject(hash string) (obj GitTreeObject, err error) {
-	obj.GitObject, err = NewGitObject(hash)
+func NewGitTreeObject(hash string) (tree GitTreeObject, err error) {
+	tree.GitObject, err = NewGitObject(hash)
 	if err != nil {
 		return
 	}
-	if obj.Type != GitObjectTypeTree {
-		return obj, fmt.Errorf("error reading %s: not tree object", hash)
+	if tree.Type != GitObjectTypeTree {
+		return tree, fmt.Errorf("error reading %s: not tree object", hash)
 	}
 
 	return
@@ -227,4 +272,7 @@ type GitTree []GitTreeEntry
 
 func NewGitTree() GitTree {
 	return make(GitTree, 0, 128)
+}
+
+func (t GitTree) AsBytes() []byte {
 }

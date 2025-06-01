@@ -66,12 +66,25 @@ func WriteObject(filePath string) (sum string, err error) {
 	return sum, nil
 }
 
-func WriteTreeObjects(root string) (string, error) {
+func WriteTreeObject(root string) (hash string, err error) {
 	log.Println(root)
 	fsys := os.DirFS(root)
 
 	tree_index := make(map[string]GitTree, 16)
-	tree_index["."] = NewGitTree()
+	tree_index[root] = NewGitTree()
+
+	paths, err := os.ReadDir(root);
+
+	if err != nil {
+		return "", fmt.Errorf("failed to read root %s: %w", paths, err)
+	}
+
+	for _, d := range paths {
+
+		if d.IsDir() {
+			
+		}
+	}
 
 	err := fs.WalkDir(
 		fsys,
@@ -93,7 +106,6 @@ func WriteTreeObjects(root string) (string, error) {
 			}
 
 			sum, err := WriteObject(path.Join(root, p))
-
 			if err != nil {
 				return err
 			}
