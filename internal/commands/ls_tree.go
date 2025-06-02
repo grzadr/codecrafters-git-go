@@ -15,13 +15,13 @@ func lsTreeHash(hash string, nameOnly bool) (err error) {
 
 	for tree := range files.IterTreeObject(tree) {
 		if nameOnly {
-			fmt.Println(tree.Entry.Name)
+			fmt.Println(tree.Entry.Header.Name)
 		} else {
 			fmt.Printf(
 				"%d %s %s\n",
-				tree.Entry.Mode,
-				tree.Entry.Name,
-				tree.Entry.Checksum,
+				tree.Entry.Header.Mode,
+				tree.Entry.Header.Name,
+				tree.Entry.Hash,
 			)
 		}
 	}

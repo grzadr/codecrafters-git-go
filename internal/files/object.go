@@ -2,7 +2,6 @@ package files
 
 import (
 	"bytes"
-	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"iter"
@@ -40,18 +39,67 @@ func (t GitObjectType) String() string {
 	}
 }
 
-const GitObjectTypeStrSize = 4
+const GitObjectTypeLength = 4
+
+type GitObjectHeader struct {
+	Type GitObjectType
+	Size string
+}
+
+func NewGitObjectHeader(
+	objectType string,
+	objectSize string,
+) (header GitObjectHeader, err error) {
+	header.Type = NewGitObjectType(objectType)
+	if header.Type == GitObjectTypeUnknown {
+		return header, fmt.Errorf(
+			"unknown object type %s",
+			objectType,
+		)
+	}
+
+	// if header.ObjectSize, err = strconv.Atoi(objectSize); err != nil {
+	// 	return header, fmt.Errorf(
+	// 		"failed to convert size %s",
+	// 		objectSize,
+	// 	)
+	// }
+
+	// header.byteSize = GitObjectTypeLength + 1 + len(objectSize) + 1
+
+	return
+}
+
+func (h GitObjectHeader) byteSize() int {
+	return GitObjectTypeLength + 1 + len(h.Size) + 1
+}
+
+func (h *GitObjectHeader) Bytes(buf *[]byte) int {
+	offset := copy(*buf, []byte(h.Type.String()))
+	(*buf)[offset] = ' '
+	offset += 1
+	offset += copy((*buf)[offset:], []byte(h.Size))
+
+	return offset + 1
+}
+
+func (h GitObjectHeader) ObjectSize() int {
+	size, _ := strconv.Atoi(h.Size)
+	return size
+}
 
 type GitObject struct {
-	Hash string
-	Type GitObjectType
-	Size int
-	Data []byte
+	Hash   Checksum
+	Header GitObjectHeader
+	Data   []byte
 }
 
 func NewGitObject(hash string) (obj GitObject, err error) {
-	obj.Hash = hash
-	content, err := readObject(hash)
+	obj.Hash, err = NewChecksum(hash)
+	if err != nil {
+		return obj, fmt.Errorf("failed to check hash %s: %w", hash, err)
+	}
+	content, err := readObject(obj.Hash)
 	if err != nil {
 		return obj, fmt.Errorf("error reading object %s: %w", hash, err)
 	}
@@ -73,43 +121,28 @@ func NewGitObject(hash string) (obj GitObject, err error) {
 			hash,
 		)
 	}
-	obj.Type = NewGitObjectType(objectTypeStr)
-	if obj.Type == GitObjectTypeUnknown {
-		return obj, fmt.Errorf(
-			"error reading object %s: unknown object type %s",
-			hash,
-			objectTypeStr,
-		)
-	}
 
-	if obj.Size, err = strconv.Atoi(sizeStr); err != nil {
+	obj.Header, err = NewGitObjectHeader(objectTypeStr, sizeStr)
+	if !found {
 		return obj, fmt.Errorf(
-			"error reading object %s: failed to convert size %s",
+			"error reading object %s: malformed header: %w",
 			hash,
-			sizeStr,
+			err,
 		)
 	}
 
 	return
 }
 
-func (o GitObject) ObjSize(sizeStr *string) (size int) {
-	sizeStrLen := 0
-	if sizeStr == nil {
-		sizeStrLen = len(*sizeStr)
-	} else {
-		sizeStrLen = len(strconv.Itoa(o.Size))
-	}
-	return GitObjectTypeStrSize + 1 + sizeStrLen + 1 + len(o.Data)
+func (o GitObject) ObjSize() (size int) {
+	return o.Header.byteSize() + len(o.Data)
 }
 
 func (o GitObject) Byte() (data []byte) {
-	sizeStr := strconv.Itoa(o.Size)
+	data = make([]byte, o.ObjSize())
+	offset := o.Header.Bytes(&data)
 
-	data = make([]byte, 0, o.ObjSize(&sizeStr))
-
-	fmt.Appendf(data, "%s %s\x00", o.Type.String(), sizeStr)
-	data = append(data, o.Data...)
+	copy(data[offset:], o.Data)
 	return
 }
 
@@ -118,9 +151,8 @@ type GitBlobObject struct {
 }
 
 func NewGitBlobObjectFromData(data []byte) (obj GitBlobObject) {
-	obj.Type = GitObjectTypeBlob
-	obj.Hash = calculateSHA1(data)
-	obj.Size = len(data)
+	obj.Header = GitObjectHeader{Type: GitObjectTypeBlob}
+	obj.Hash = NewChecksumFromData(data)
 	obj.Data = data
 
 	return
@@ -146,7 +178,7 @@ func NewGitTreeObject(hash string) (tree GitTreeObject, err error) {
 	if err != nil {
 		return
 	}
-	if tree.Type != GitObjectTypeTree {
+	if tree.Header.Type != GitObjectTypeTree {
 		return tree, fmt.Errorf("error reading %s: not tree object", hash)
 	}
 
@@ -154,6 +186,8 @@ func NewGitTreeObject(hash string) (tree GitTreeObject, err error) {
 }
 
 type ObjectMode int
+
+const ObjectModeLength = 6
 
 const (
 	ObjectModeInvalid      ObjectMode = -1
@@ -187,66 +221,90 @@ func NewObjectMode(mode string) (ObjectMode, error) {
 	}
 }
 
-type GitTreeEntry struct {
-	Mode     ObjectMode
-	Name     string
-	Checksum string
+type EntryHeader struct {
+	Mode ObjectMode
+	Name string
 }
 
-func NewTreeEntry(data []byte) (GitTreeEntry, error) {
+func NewEntryHeader(mode string, name string) (header EntryHeader, err error) {
+	header.Name = name
+	header.Mode, err = NewObjectMode(mode)
+	return
+}
+
+func (h EntryHeader) byteSize() int {
+	return ObjectModeLength + 1 + len(h.Name) + 1
+}
+
+func (h EntryHeader) Bytes(buf *[]byte) (offset int) {
+	offset = copy(*buf, []byte(h.Mode.toString()))
+	(*buf)[offset] = ' '
+	offset += 1
+	offset += copy((*buf)[offset:], []byte(h.Name)) + 1
+
+	return
+}
+
+type GitTreeEntry struct {
+	Header EntryHeader
+	Hash   Checksum
+}
+
+func NewTreeEntry(data []byte) (entry GitTreeEntry, err error) {
 	nameData, sumData, found := bytes.Cut(data, []byte{0x0})
 
 	if !found {
 		return GitTreeEntry{}, fmt.Errorf("tree entry missing 0x0 byte")
 	}
 
-	modeStr, name, found := strings.Cut(string(nameData), " ")
+	mode, name, found := strings.Cut(string(nameData), " ")
 
 	if !found {
-		return GitTreeEntry{}, fmt.Errorf("tree entry missing space separator")
-	}
-
-	mode, err := NewObjectMode(modeStr)
-	if err != nil {
 		return GitTreeEntry{}, fmt.Errorf(
-			"failed to convert mode %s: %w",
-			modeStr,
-			err,
+			"tree entry missing space separator in header",
 		)
 	}
 
-	sum := fmt.Sprintf("%x", sumData)
+	if entry.Header, err = NewEntryHeader(mode, name); err != nil {
+		return
+	}
+	entry.Hash = Checksum(sumData)
 
-	return GitTreeEntry{Mode: mode, Name: name, Checksum: sum}, nil
+	return
 }
 
-func (g GitTreeEntry) Bytes() []byte {
-	output := make([]byte, 0, 256)
-	output = fmt.Appendf(output, "%s %s", g.Mode.toString(), g.Name)
-	output = append(output, 0x0)
+// func (g GitTreeEntry) Header() []byte {
+// 	return []byte(fmt.Sprintf("%s %s\x00", g.Mode.toString(), g.Name))
+// }
 
-	bytes, err := hex.DecodeString(g.Checksum)
-	if err != nil {
-		panic(err)
-	}
+func (g GitTreeEntry) byteSize() int {
+	return g.Header.byteSize() + g.Hash.byteSize()
+}
 
-	output = append(output, bytes...)
-
-	return output
+func (g GitTreeEntry) Bytes(buf *[]byte, offset int) int {
+	n := g.Header.Bytes(buf)
+	n += copy((*buf)[offset+n:], g.Hash[:])
+	return n
 }
 
 func NewTreeEntryFromDirEntry(
 	dir fs.DirEntry,
-	sum string,
+	hash Checksum,
 ) (entry GitTreeEntry, err error) {
-	entry.Name = dir.Name()
-
-	if !dir.IsDir() {
-		entry.Mode = ObjectModeRegular
-		entry.Checksum = sum
+	if dir.IsDir() {
+		entry.Header = EntryHeader{
+			Name: dir.Name(),
+			Mode: ObjectModeDirectory,
+		}
 	} else {
-		entry.Mode = ObjectModeDirectory
+		entry.Header = EntryHeader{
+			Name: dir.Name(),
+			Mode: ObjectModeRegular,
+		}
 	}
+
+	entry.Hash = hash
+
 	return
 }
 
@@ -280,12 +338,40 @@ func IterTreeObject(tree GitTreeObject) iter.Seq[NextGitTreeEntry] {
 	}
 }
 
-type GitTree []GitTreeEntry
-
-func NewGitTree() GitTree {
-	return make(GitTree, 0, 128)
+type GitTree struct {
+	ByteSize int
+	Entries  []GitTreeEntry
 }
 
-func (t GitTree) AsBytes() (data []byte) {
+func NewGitTree() *GitTree {
+	return &GitTree{Entries: make([]GitTreeEntry, 0, 128)}
+}
+
+func (t GitTree) Header() GitObjectHeader {
+	return GitObjectHeader{
+		Type: GitObjectTypeTree,
+		Size: strconv.Itoa(t.ByteSize),
+	}
+}
+
+func (t *GitTree) Append(entry GitTreeEntry) {
+	t.Entries = append(t.Entries, entry)
+	t.ByteSize += entry.byteSize()
+}
+
+func (t GitTree) AsObject() (obj GitTreeObject) {
+	obj.Header = t.Header()
+
+	data := make([]byte, obj.Header.ObjectSize()+t.ByteSize)
+
+	offset := obj.Header.Bytes(&data)
+
+	for _, entry := range t.Entries {
+		offset += entry.Bytes(&data, offset)
+	}
+
+	obj.Data = data
+	obj.Hash = NewChecksumFromData(data)
+
 	return
 }

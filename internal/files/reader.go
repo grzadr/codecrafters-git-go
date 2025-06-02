@@ -26,15 +26,6 @@ func readFileContent(fullPath string) ([]byte, error) {
 	return data, nil
 }
 
-func calcCheckSum(path string) (string, error) {
-	data, err := readFileContent(path)
-	if err != nil {
-		return "", fmt.Errorf("failed to read %s: %w", path, err)
-	}
-
-	return calculateSHA1(data), nil
-}
-
 func decodeCompressedData(data []byte) (decoded []byte, err error) {
 	b := bytes.NewBuffer(data)
 
@@ -56,11 +47,8 @@ func decodeCompressedData(data []byte) (decoded []byte, err error) {
 	return decoded, nil
 }
 
-func readObject(hash string) (data []byte, err error) {
-	if err := verifyHash(hash); err != nil {
-		return nil, fmt.Errorf("hash %s verification failed: %w", hash, err)
-	}
-	fullPath := path.Join(ObjectsPath, hash[:2], hash[2:])
+func readObject(hash Checksum) (data []byte, err error) {
+	fullPath := path.Join(ObjectsPath, string(hash[:2]), string(hash[2:]))
 
 	content, err := readFileContent(fullPath)
 	if err != nil {

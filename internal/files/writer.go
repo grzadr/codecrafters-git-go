@@ -25,26 +25,27 @@ func compressData(data []byte) (encoded []byte, err error) {
 	return b.Bytes(), nil
 }
 
-func writeContent(hash string, data []byte) error {
-	dir := path.Join(ObjectsPath, hash[:2])
+func writeContent(hash Checksum, data []byte) error {
+	major, minor := hash.Paths()
+	dir := path.Join(ObjectsPath, major)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("error creating directory %s: %w", dir, err)
 	}
 
-	fullPath := path.Join(ObjectsPath, hash[:2], hash[2:])
+	fullPath := path.Join(ObjectsPath, major, minor)
 	if err := os.WriteFile(fullPath, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write %s content: %w", hash, err)
 	}
 	return nil
 }
 
-func WriteObject(filePath string) (sum string, err error) {
+func WriteObject(filePath string) (sum Checksum, err error) {
 	if len(filePath) == 0 {
-		return "", fmt.Errorf("filePath cannot be an empty string")
+		return sum, fmt.Errorf("filePath cannot be an empty string")
 	}
 	content, err := readFileContent(filePath)
 	if err != nil {
-		return "", fmt.Errorf("failed to read %s content: %w", filePath, err)
+		return sum, fmt.Errorf("failed to read %s content: %w", filePath, err)
 	}
 
 	header := []byte(fmt.Sprintf("blob %d\x00", len(content)))
@@ -53,18 +54,18 @@ func WriteObject(filePath string) (sum string, err error) {
 
 	compressed, err := compressData(content)
 	if err != nil {
-		return "", fmt.Errorf("failed to compress %s file: %w", filePath, err)
+		return sum, fmt.Errorf("failed to compress %s file: %w", filePath, err)
 	}
-	sum = calculateSHA1(content)
+	sum = NewChecksumFromData(content)
 
 	if err = writeContent(sum, compressed); err != nil {
-		return "", fmt.Errorf("failed to write %s content: %w", sum, err)
+		return sum, fmt.Errorf("failed to write %s content: %w", sum, err)
 	}
 	// fmt.Println(checksum)
 	return sum, nil
 }
 
-func WriteTreeObject(root string) (hash string, err error) {
+func WriteTreeObject(root string) (hash Checksum, err error) {
 	log.Println(root)
 	// fsys := os.DirFS(root)
 
@@ -72,31 +73,31 @@ func WriteTreeObject(root string) (hash string, err error) {
 
 	paths, err := os.ReadDir(root)
 	if err != nil {
-		return "", fmt.Errorf("failed to read root %s: %w", paths, err)
+		return hash, fmt.Errorf("failed to read root %s: %w", paths, err)
 	}
 
 	for _, d := range paths {
-		entry := GitTreeEntry{Name: d.Name()}
+		header := EntryHeader{Name: d.Name()}
+		var entryHash Checksum
 		entryPath := path.Join(root, d.Name())
 		if d.IsDir() {
-			entry.Checksum, err = WriteTreeObject(entryPath)
-			entry.Mode = ObjectModeDirectory
+			entryHash, err = WriteTreeObject(entryPath)
+			header.Mode = ObjectModeDirectory
 		} else {
-			var obj GitBlobObject
-			obj, err = NewGitObjectFromPath(entryPath)
-
-			entry.Checksum = obj.Hash
-			entry.Mode = ObjectModeRegular
-
-			// TODO Save object
+			entryHash, err = WriteObject(entryPath)
+			header.Mode = ObjectModeRegular
 		}
 
 		if err != nil {
-			return "", err
+			return hash, fmt.Errorf("failed to parse path %v: %w", d, err)
 		}
 
-		rootTree = append(rootTree, entry)
+		rootTree.Append(GitTreeEntry{Header: header, Hash: entryHash})
 	}
 
-	return "", nil
+	objTree := rootTree.AsObject()
+
+	err = writeContent(objTree.Hash, objTree.Byte())
+
+	return
 }

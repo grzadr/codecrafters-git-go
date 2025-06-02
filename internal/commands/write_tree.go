@@ -17,7 +17,7 @@ func CmdWriteTree(args []string) (err error) {
 
 	var root string
 
-	switch nArgs := writeTreeFlags.NArg(); nArgs{
+	switch nArgs := writeTreeFlags.NArg(); nArgs {
 	case 0:
 		if root, err = os.Getwd(); err != nil {
 			return fmt.Errorf("failed to get current workdir: %w", err)
