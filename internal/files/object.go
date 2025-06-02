@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"iter"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -480,14 +481,17 @@ func NewGitCommit(
 }
 
 func (c *GitCommit) asObject() GitObject {
+	log.Printf("%v\n", *c)
 	buf := make([]byte, 0, 4096)
-	fmt.Appendf(buf, "tree %s\x00", c.Tree)
+	buf = fmt.Appendf(buf, "tree %s\n", c.Tree)
 	for _, p := range c.Parents {
-		fmt.Appendf(buf, "parent %s\x00", p)
+		buf = fmt.Appendf(buf, "parent %s\n", p)
 	}
-	fmt.Appendf(buf, "author %s\x00", c.Author)
-	fmt.Appendf(buf, "commiter %s\x00", c.Commiter)
-	fmt.Appendf(buf, "\x00%s\x00", c.Message)
+	buf = fmt.Appendf(buf, "author %s\n", c.Author)
+	buf = fmt.Appendf(buf, "commiter %s\n", c.Commiter)
+	buf = fmt.Appendf(buf, "\n%s\n", c.Message)
+
+	log.Printf("%s\n", string(buf))
 
 	return NewGitObjectFromData(GitObjectTypeCommit, buf)
 }

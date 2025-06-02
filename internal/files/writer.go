@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"fmt"
+	"log"
 	"os"
 	"path"
 )
@@ -89,11 +90,12 @@ func WriteCommit(
 	parentHash *string,
 	message string,
 ) (Checksum, error) {
+	log.Println(treeHash, *parentHash, message)
 	treeChecksum, err := NewChecksum(treeHash)
 	if err != nil {
 		return Checksum{}, fmt.Errorf("invalid tree hash %s: %w", treeHash, err)
 	}
-	parents := make(CommitParents, 1)
+	parents := make(CommitParents, 0, 1)
 
 	if parentHash != nil {
 		p, err := NewChecksum(*parentHash)
