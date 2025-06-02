@@ -83,3 +83,31 @@ func WriteTreeObject(root string) (hash Checksum, err error) {
 
 	return
 }
+
+func WriteCommit(
+	treeHash string,
+	parentHash *string,
+	message string,
+) (Checksum, error) {
+	treeChecksum, err := NewChecksum(treeHash)
+	if err != nil {
+		return Checksum{}, fmt.Errorf("invalid tree hash %s: %w", treeHash, err)
+	}
+	parents := make(CommitParents, 1)
+
+	if parentHash != nil {
+		p, err := NewChecksum(*parentHash)
+		if err != nil {
+			return Checksum{}, fmt.Errorf(
+				"invalid parent hash %s: %w",
+				*parentHash,
+				err,
+			)
+		}
+		parents = append(parents, p)
+	}
+	commit := NewGitCommit(treeChecksum, parents, message)
+	obj := commit.asObject()
+	obj.Save()
+	return obj.Hash, nil
+}

@@ -39,6 +39,8 @@ func main() {
 		err = commands.CmdLsTree(commandArgs)
 	case "write-tree":
 		err = commands.CmdWriteTree(commandArgs)
+	case "commit-tree":
+		err = commands.CmdCommitTree(commandArgs)
 	default:
 		log.Fatalf("unknown command: %s\n", command)
 	}

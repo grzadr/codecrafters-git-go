@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"iter"
-	"log"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ByteBuffer struct {
@@ -57,6 +57,7 @@ const (
 	GitObjectTypeUnknown GitObjectType = iota
 	GitObjectTypeBlob
 	GitObjectTypeTree
+	GitObjectTypeCommit
 )
 
 func NewGitObjectType(name string) GitObjectType {
@@ -65,6 +66,8 @@ func NewGitObjectType(name string) GitObjectType {
 		return GitObjectTypeBlob
 	case "tree":
 		return GitObjectTypeTree
+	case "commit":
+		return GitObjectTypeCommit
 	default:
 		return GitObjectTypeUnknown
 	}
@@ -76,12 +79,12 @@ func (t GitObjectType) String() string {
 		return "blob"
 	case GitObjectTypeTree:
 		return "tree"
+	case GitObjectTypeCommit:
+		return "commit"
 	default:
 		return ""
 	}
 }
-
-const GitObjectTypeLength = 4
 
 type GitObjectHeader struct {
 	Type GitObjectType
@@ -102,20 +105,11 @@ func NewGitObjectHeader(
 
 	header.Size = objectSize
 
-	// if header.ObjectSize, err = strconv.Atoi(objectSize); err != nil {
-	// 	return header, fmt.Errorf(
-	// 		"failed to convert size %s",
-	// 		objectSize,
-	// 	)
-	// }
-
-	// header.byteSize = GitObjectTypeLength + 1 + len(objectSize) + 1
-
 	return
 }
 
 func (h GitObjectHeader) byteSize() int {
-	return GitObjectTypeLength + 1 + len(h.Size) + 1
+	return len(h.Type.String()) + 1 + len(h.Size) + 1
 }
 
 func (h *GitObjectHeader) Bytes(buf *[]byte) int {
@@ -205,7 +199,6 @@ func (o GitObject) Byte() (data []byte) {
 }
 
 func (o GitObject) Save() error {
-	log.Printf("Saving: %v, %s", o, string(o.Data))
 	compressed, err := compressData(o.Byte())
 	if err != nil {
 		return fmt.Errorf("failed to compress %s file: %w", o.Hash, err)
@@ -425,14 +418,76 @@ func (t *GitTree) Append(entry GitTreeEntry) {
 }
 
 func (t GitTree) AsObject() (obj GitTreeObject) {
-	// data := make([]byte, t.ByteSize)
 	data := NewByteBuffer(t.ByteSize)
-
-	log.Printf("Saving %d entries for tree lof size ", len(t.Entries))
 
 	for _, entry := range t.Entries {
 		entry.Bytes(data)
 	}
 
 	return NewGitTreeObjectFromData(data.buf)
+}
+
+type CommitParents []Checksum
+
+type User struct {
+	Name        string
+	Email       string
+	DateSeconds int
+	TimeZone    string
+}
+
+func NewUser() User {
+	now := time.Now()
+
+	return User{
+		Name:        "John Doe",
+		Email:       "john.doe@at.com",
+		DateSeconds: int(now.Unix()),
+		TimeZone:    now.Format("-0700"),
+	}
+}
+
+func (u User) String() string {
+	return fmt.Sprintf(
+		"%s <%s> %d %s",
+		u.Name,
+		u.Email,
+		u.DateSeconds,
+		u.TimeZone,
+	)
+}
+
+type GitCommit struct {
+	Tree     Checksum
+	Parents  CommitParents
+	Author   User
+	Commiter User
+	Message  string
+}
+
+func NewGitCommit(
+	tree Checksum,
+	parents CommitParents,
+	message string,
+) *GitCommit {
+	return &GitCommit{
+		Tree:     tree,
+		Parents:  parents,
+		Author:   NewUser(),
+		Commiter: NewUser(),
+		Message:  message,
+	}
+}
+
+func (c *GitCommit) asObject() GitObject {
+	buf := make([]byte, 0, 4096)
+	fmt.Appendf(buf, "tree %s\x00", c.Tree)
+	for _, p := range c.Parents {
+		fmt.Appendf(buf, "parent %s\x00", p)
+	}
+	fmt.Appendf(buf, "author %s\x00", c.Author)
+	fmt.Appendf(buf, "commiter %s\x00", c.Commiter)
+	fmt.Appendf(buf, "\x00%s\x00", c.Message)
+
+	return NewGitObjectFromData(GitObjectTypeCommit, buf)
 }
