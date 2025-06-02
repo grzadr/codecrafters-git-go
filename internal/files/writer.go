@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path"
-	"slices"
 )
 
 func compressData(data []byte) (encoded []byte, err error) {
@@ -39,36 +38,16 @@ func writeContent(hash Checksum, data []byte) error {
 	return nil
 }
 
-func WriteObject(filePath string) (sum Checksum, err error) {
-	if len(filePath) == 0 {
-		return sum, fmt.Errorf("filePath cannot be an empty string")
-	}
-	content, err := readFileContent(filePath)
+func WriteFile(path string) (Checksum, error) {
+	blob, err := NewGitBlobObjectFromPath(path)
 	if err != nil {
-		return sum, fmt.Errorf("failed to read %s content: %w", filePath, err)
+		return Checksum{}, err
 	}
-
-	header := []byte(fmt.Sprintf("blob %d\x00", len(content)))
-
-	content = slices.Concat(header, content)
-
-	compressed, err := compressData(content)
-	if err != nil {
-		return sum, fmt.Errorf("failed to compress %s file: %w", filePath, err)
-	}
-	sum = NewChecksumFromData(content)
-
-	if err = writeContent(sum, compressed); err != nil {
-		return sum, fmt.Errorf("failed to write %s content: %w", sum, err)
-	}
-	// fmt.Println(checksum)
-	return sum, nil
+	err = blob.Save()
+	return blob.Hash, err
 }
 
 func WriteTreeObject(root string) (hash Checksum, err error) {
-	log.Println(root)
-	// fsys := os.DirFS(root)
-
 	rootTree := NewGitTree()
 
 	paths, err := os.ReadDir(root)
@@ -77,27 +56,31 @@ func WriteTreeObject(root string) (hash Checksum, err error) {
 	}
 
 	for _, d := range paths {
-		header := EntryHeader{Name: d.Name()}
+		name := d.Name()
+		if name == ".git" {
+			continue
+		}
+		header := EntryHeader{Name: name}
 		var entryHash Checksum
-		entryPath := path.Join(root, d.Name())
+		entryPath := path.Join(root, name)
 		if d.IsDir() {
 			entryHash, err = WriteTreeObject(entryPath)
 			header.Mode = ObjectModeDirectory
 		} else {
-			entryHash, err = WriteObject(entryPath)
+			entryHash, err = WriteFile(entryPath)
 			header.Mode = ObjectModeRegular
 		}
 
 		if err != nil {
 			return hash, fmt.Errorf("failed to parse path %v: %w", d, err)
 		}
-
-		rootTree.Append(GitTreeEntry{Header: header, Hash: entryHash})
+		entry := GitTreeEntry{Header: header, Hash: entryHash}
+		rootTree.Append(entry)
 	}
 
 	objTree := rootTree.AsObject()
-
-	err = writeContent(objTree.Hash, objTree.Byte())
+	hash = objTree.Hash
+	err = objTree.Save()
 
 	return
 }

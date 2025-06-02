@@ -48,7 +48,8 @@ func decodeCompressedData(data []byte) (decoded []byte, err error) {
 }
 
 func readObject(hash Checksum) (data []byte, err error) {
-	fullPath := path.Join(ObjectsPath, string(hash[:2]), string(hash[2:]))
+	major, minor := hash.Paths()
+	fullPath := path.Join(ObjectsPath, major, minor)
 
 	content, err := readFileContent(fullPath)
 	if err != nil {

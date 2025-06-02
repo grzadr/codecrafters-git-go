@@ -5,9 +5,51 @@ import (
 	"fmt"
 	"io/fs"
 	"iter"
+	"log"
 	"strconv"
 	"strings"
 )
+
+type ByteBuffer struct {
+	buf    []byte
+	offset int
+	size   int
+}
+
+func NewByteBuffer(size int) *ByteBuffer {
+	return &ByteBuffer{
+		buf:    make([]byte, size),
+		offset: 0,
+		size:   size,
+	}
+}
+
+func (b ByteBuffer) Left() int {
+	return b.size - b.offset
+}
+
+func (b ByteBuffer) check(step int) {
+	if step > b.Left() {
+		panic("no buffer capacity left")
+	}
+}
+
+func (b *ByteBuffer) Write(data []byte) {
+	b.check(len(data))
+
+	b.offset += copy(b.buf[b.offset:], data)
+}
+
+func (b *ByteBuffer) Set(data byte) {
+	b.check(1)
+	b.buf[b.offset] = data
+	b.offset += 1
+}
+
+func (b *ByteBuffer) Skip(step int) {
+	b.check(step)
+	b.offset += step
+}
 
 type GitObjectType int
 
@@ -57,6 +99,8 @@ func NewGitObjectHeader(
 			objectType,
 		)
 	}
+
+	header.Size = objectSize
 
 	// if header.ObjectSize, err = strconv.Atoi(objectSize); err != nil {
 	// 	return header, fmt.Errorf(
@@ -134,6 +178,20 @@ func NewGitObject(hash string) (obj GitObject, err error) {
 	return
 }
 
+func NewGitObjectFromData(
+	objectType GitObjectType,
+	data []byte,
+) (obj GitObject) {
+	obj.Header = GitObjectHeader{
+		Type: objectType,
+		Size: strconv.Itoa(len(data)),
+	}
+	obj.Data = data
+	obj.Hash = NewChecksumFromData(obj.Byte())
+
+	return
+}
+
 func (o GitObject) ObjSize() (size int) {
 	return o.Header.byteSize() + len(o.Data)
 }
@@ -146,19 +204,37 @@ func (o GitObject) Byte() (data []byte) {
 	return
 }
 
+func (o GitObject) Save() error {
+	log.Printf("Saving: %v, %s", o, string(o.Data))
+	compressed, err := compressData(o.Byte())
+	if err != nil {
+		return fmt.Errorf("failed to compress %s file: %w", o.Hash, err)
+	}
+	return writeContent(o.Hash, compressed)
+}
+
 type GitBlobObject struct {
 	GitObject
 }
 
-func NewGitBlobObjectFromData(data []byte) (obj GitBlobObject) {
-	obj.Header = GitObjectHeader{Type: GitObjectTypeBlob}
-	obj.Hash = NewChecksumFromData(data)
-	obj.Data = data
+func NewGitBlobObject(hash string) (blob GitBlobObject, err error) {
+	blob.GitObject, err = NewGitObject(hash)
+	if err != nil {
+		return
+	}
+	if blob.Header.Type != GitObjectTypeBlob {
+		return blob, fmt.Errorf("error reading %s: not blob object", hash)
+	}
 
 	return
 }
 
-func NewGitObjectFromPath(path string) (obj GitBlobObject, err error) {
+func NewGitBlobObjectFromData(data []byte) (obj GitBlobObject) {
+	obj.GitObject = NewGitObjectFromData(GitObjectTypeBlob, data)
+	return
+}
+
+func NewGitBlobObjectFromPath(path string) (obj GitBlobObject, err error) {
 	content, err := readFileContent(path)
 	if err != nil {
 		return GitBlobObject{}, err
@@ -185,20 +261,23 @@ func NewGitTreeObject(hash string) (tree GitTreeObject, err error) {
 	return
 }
 
-type ObjectMode int
+func NewGitTreeObjectFromData(data []byte) (obj GitTreeObject) {
+	obj.GitObject = NewGitObjectFromData(GitObjectTypeTree, data)
+	return
+}
 
-const ObjectModeLength = 6
+type ObjectMode int
 
 const (
 	ObjectModeInvalid      ObjectMode = -1
 	ObjectModeRegular      ObjectMode = 100644
 	ObjectModeExecutable   ObjectMode = 100755
 	ObjectModeSymbolicLint ObjectMode = 120000
-	ObjectModeDirectory    ObjectMode = 400000
+	ObjectModeDirectory    ObjectMode = 40000
 )
 
-func (m ObjectMode) toString() string {
-	return strconv.Itoa(int(m))
+func (m ObjectMode) String() string {
+	return (strconv.Itoa(int(m)))
 }
 
 func NewObjectMode(mode string) (ObjectMode, error) {
@@ -233,16 +312,14 @@ func NewEntryHeader(mode string, name string) (header EntryHeader, err error) {
 }
 
 func (h EntryHeader) byteSize() int {
-	return ObjectModeLength + 1 + len(h.Name) + 1
+	return len(h.Mode.String()) + 1 + len(h.Name) + 1
 }
 
-func (h EntryHeader) Bytes(buf *[]byte) (offset int) {
-	offset = copy(*buf, []byte(h.Mode.toString()))
-	(*buf)[offset] = ' '
-	offset += 1
-	offset += copy((*buf)[offset:], []byte(h.Name)) + 1
-
-	return
+func (h EntryHeader) Bytes(buf *ByteBuffer) {
+	buf.Write([]byte(h.Mode.String()))
+	buf.Set(' ')
+	buf.Write([]byte(h.Name))
+	buf.Skip(1)
 }
 
 type GitTreeEntry struct {
@@ -273,18 +350,13 @@ func NewTreeEntry(data []byte) (entry GitTreeEntry, err error) {
 	return
 }
 
-// func (g GitTreeEntry) Header() []byte {
-// 	return []byte(fmt.Sprintf("%s %s\x00", g.Mode.toString(), g.Name))
-// }
-
 func (g GitTreeEntry) byteSize() int {
 	return g.Header.byteSize() + g.Hash.byteSize()
 }
 
-func (g GitTreeEntry) Bytes(buf *[]byte, offset int) int {
-	n := g.Header.Bytes(buf)
-	n += copy((*buf)[offset+n:], g.Hash[:])
-	return n
+func (g GitTreeEntry) Bytes(buf *ByteBuffer) {
+	g.Header.Bytes(buf)
+	buf.Write(g.Hash[:])
 }
 
 func NewTreeEntryFromDirEntry(
@@ -347,31 +419,20 @@ func NewGitTree() *GitTree {
 	return &GitTree{Entries: make([]GitTreeEntry, 0, 128)}
 }
 
-func (t GitTree) Header() GitObjectHeader {
-	return GitObjectHeader{
-		Type: GitObjectTypeTree,
-		Size: strconv.Itoa(t.ByteSize),
-	}
-}
-
 func (t *GitTree) Append(entry GitTreeEntry) {
 	t.Entries = append(t.Entries, entry)
 	t.ByteSize += entry.byteSize()
 }
 
 func (t GitTree) AsObject() (obj GitTreeObject) {
-	obj.Header = t.Header()
+	// data := make([]byte, t.ByteSize)
+	data := NewByteBuffer(t.ByteSize)
 
-	data := make([]byte, obj.Header.ObjectSize()+t.ByteSize)
-
-	offset := obj.Header.Bytes(&data)
+	log.Printf("Saving %d entries for tree lof size ", len(t.Entries))
 
 	for _, entry := range t.Entries {
-		offset += entry.Bytes(&data, offset)
+		entry.Bytes(data)
 	}
 
-	obj.Data = data
-	obj.Hash = NewChecksumFromData(data)
-
-	return
+	return NewGitTreeObjectFromData(data.buf)
 }

@@ -18,7 +18,7 @@ func CmdHashObject(args []string) error {
 
 	switch {
 	case filePath != nil:
-		sum, err := files.WriteObject(*filePath)
+		sum, err := files.WriteFile(*filePath)
 		if err != nil {
 			return fmt.Errorf("error hashing object %s: %w", *filePath, err)
 		}
